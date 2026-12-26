@@ -117,6 +117,36 @@ function syncConfigPassfile() {
   } catch { /* leave config untouched on parse errors */ }
 }
 
+// One-time wallet creation inside the real service container (which has the
+// /data volume), for owners without shell access. Only runs when the owner
+// explicitly sets FLOP_CREATE_WALLET=true. Mnemonic is generated in memory
+// and never logged; only the public address is logged. Never overwrites.
+async function maybeCreateWallet() {
+  if (!/^(1|true|yes)$/i.test(process.env.FLOP_CREATE_WALLET || '')) return;
+  if (existsSync(KEYSTORE_PATH)) {
+    try {
+      const { address } = JSON.parse(readFileSync(KEYSTORE_PATH, 'utf8'));
+      log(`wallet already exists, not overwriting. Address: ${address}`);
+    } catch { log('wallet file already exists, not overwriting'); }
+    log('set FLOP_CREATE_WALLET=false now');
+    return;
+  }
+  const pass = process.env.FLOP_KEYSTORE_PASSWORD || '';
+  if (pass.length < 12) {
+    log('FLOP_CREATE_WALLET=true but FLOP_KEYSTORE_PASSWORD missing/short (min 12); wallet NOT created');
+    return;
+  }
+  const { Keyring } = await import('@polkadot/keyring');
+  const { cryptoWaitReady, mnemonicGenerate } = await import('@polkadot/util-crypto');
+  await cryptoWaitReady();
+  const keyring = new Keyring({ type: 'ed25519', ss58Format: 42 });
+  const pair = keyring.addFromUri(mnemonicGenerate(12), { name: 'flopinowzki-testnet' }, 'ed25519');
+  writeFileSync(KEYSTORE_PATH, JSON.stringify(pair.toJson(pass)), { mode: 0o600 });
+  try { chmodSync(KEYSTORE_PATH, 0o600); } catch { /* ignore */ }
+  log(`Wallet testnet created. Address: ${pair.address}`);
+  log('set FLOP_CREATE_WALLET=false now');
+}
+
 function readiness() {
   const problems = [];
   if (!ENABLED) problems.push('FLOP_BOT_ENABLED is not true (dry-run)');
@@ -279,6 +309,7 @@ async function main() {
     process.exit(0);
   }
   materializePassfile();
+  await maybeCreateWallet();
   ensureConfig();
   syncConfigPassfile();
 

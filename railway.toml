@@ -1,0 +1,11 @@
+# Railway service config for flopinowzki.
+# Attach a volume mounted at /data in the Railway dashboard (0.5 GB on Free).
+# No public domain / port is needed: this is a worker, not a web service.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+startCommand = "node --max-old-space-size=192 railway/wrapper.mjs"
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3
